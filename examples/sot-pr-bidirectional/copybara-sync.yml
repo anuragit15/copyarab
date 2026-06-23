@@ -1,0 +1,72 @@
+# Copy this file into the DRIVER repo's .github/workflows/ directory
+# (it lives here without the .github path on purpose, so it does NOT run inside
+# the copyarab skill repo). It runs the bi-directional sync once a day.
+#
+# Required secret in the driver repo: COPYBARA_TOKEN — a PAT with access to BOTH
+# repos (classic: 'repo'; fine-grained: Contents R/W + Pull requests R/W on both).
+name: copybara-sync
+
+on:
+  schedule:
+    - cron: "0 6 * * *"   # once a day at 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      init_history:
+        description: "Pass --init-history (use ONLY for the very first run)"
+        type: boolean
+        default: false
+
+# Never let two runs (or the two directions) race the same branches.
+concurrency:
+  group: copybara-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+
+      - name: Configure git + GitHub credentials
+        env:
+          GITHUB_TOKEN: ${{ secrets.COPYBARA_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf 'https://x-access-token:%s@github.com\n' "$GITHUB_TOKEN" > "$HOME/.git-credentials"
+          chmod 600 "$HOME/.git-credentials"
+          git config --global credential.helper store
+          git config --global user.name  "Copybara Bot"
+          git config --global user.email "copybara-bot@users.noreply.github.com"
+
+      - name: Build copybara Docker image
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/google/copybara /tmp/copybara
+          docker build --rm -t copybara /tmp/copybara
+
+      - name: Sync SoT -> Mirror (squash, PR)
+        env:
+          INIT: ${{ github.event.inputs.init_history == 'true' && '--init-history' || '' }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD":/usr/src/app \
+            -v "$HOME/.git-credentials":/root/.git-credentials:ro \
+            -v "$HOME/.gitconfig":/root/.gitconfig:ro \
+            -e COPYBARA_WORKFLOW=sot_to_mirror \
+            -e COPYBARA_OPTIONS="--ignore-noop $INIT" \
+            copybara
+
+      - name: Sync Mirror -> SoT (iterative, PR)
+        env:
+          INIT: ${{ github.event.inputs.init_history == 'true' && '--init-history' || '' }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD":/usr/src/app \
+            -v "$HOME/.git-credentials":/root/.git-credentials:ro \
+            -v "$HOME/.gitconfig":/root/.gitconfig:ro \
+            -e COPYBARA_WORKFLOW=mirror_to_sot \
+            -e COPYBARA_OPTIONS="--ignore-noop $INIT" \
+            copybara
