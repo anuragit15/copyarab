@@ -1,0 +1,63 @@
+# Copybara repo-to-repo sync via GitHub Actions.
+# Place this in .github/workflows/ of the repo that should DRIVE the sync,
+# alongside your copy.bara.sky. Add the PAT as a repo secret named COPYBARA_TOKEN
+# (Settings -> Secrets and variables -> Actions). The token must have access to
+# BOTH repos (classic: 'repo'; fine-grained: Contents R/W + Pull requests R/W).
+name: copybara-sync
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # every 30 minutes; adjust as needed
+  workflow_dispatch:
+    inputs:
+      workflow:
+        description: "Copybara workflow name to run"
+        required: true
+        default: "push_to_destination"
+      init_history:
+        description: "Pass --init-history (first run only)"
+        type: boolean
+        default: false
+
+# Avoid overlapping runs that could race the destination branch.
+concurrency:
+  group: copybara-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+
+      - name: Configure git + GitHub credentials
+        env:
+          GITHUB_TOKEN: ${{ secrets.COPYBARA_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf 'https://x-access-token:%s@github.com\n' "$GITHUB_TOKEN" > "$HOME/.git-credentials"
+          chmod 600 "$HOME/.git-credentials"
+          git config --global credential.helper store
+          git config --global user.name  "Copybara Bot"
+          git config --global user.email "copybara-bot@users.noreply.github.com"
+
+      - name: Build copybara Docker image
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/google/copybara /tmp/copybara
+          docker build --rm -t copybara /tmp/copybara
+
+      - name: Run copybara
+        env:
+          WORKFLOW: ${{ github.event.inputs.workflow || 'push_to_destination' }}
+          INIT: ${{ github.event.inputs.init_history == 'true' && '--init-history' || '' }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD":/usr/src/app \
+            -v "$HOME/.git-credentials":/root/.git-credentials:ro \
+            -v "$HOME/.gitconfig":/root/.gitconfig:ro \
+            -e COPYBARA_WORKFLOW="$WORKFLOW" \
+            -e COPYBARA_OPTIONS="--ignore-noop $INIT" \
+            copybara

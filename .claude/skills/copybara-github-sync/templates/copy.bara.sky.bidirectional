@@ -1,0 +1,58 @@
+# copy.bara.sky — BI-DIRECTIONAL sync between REPO A and REPO B.
+#
+# Copybara has no native two-way mode. Bi-directional sync = two opposite
+# workflows. You run BOTH (usually on a schedule). The GitOrigin-RevId label
+# copybara stamps on each commit + no-op detection break the A->B->A loop:
+# when a change is pushed back to the side it came from, the content is already
+# identical, so copybara treats it as a no-op (run with --ignore-noop).
+#
+# IMPORTANT CAVEATS (read reference.md):
+#   * Concurrent edits to the SAME file on both sides cause conflicts. Copybara
+#     does not auto-merge; the losing direction will fail until resolved.
+#   * For safer two-way flow, sync DISJOINT folders, or make one repo the source
+#     of truth and use CHANGE_REQUEST_FROM_SOT (PR-gated) for the reverse path.
+#   * Run the two workflows sequentially, not simultaneously.
+#
+# Run:
+#   copybara migrate copy.bara.sky a_to_b --ignore-noop   # (first time: add --init-history)
+#   copybara migrate copy.bara.sky b_to_a --ignore-noop   # (first time: add --init-history)
+
+REPO_A_URL = "https://github.com/ORG/REPO_A.git"
+REPO_B_URL = "https://github.com/ORG/REPO_B.git"
+
+BRANCH_A = "main"
+BRANCH_B = "main"
+
+AUTHOR = "Copybara Bot <copybara-bot@users.noreply.github.com>"
+
+# Shared file selection. To avoid conflicts, prefer scoping each side to
+# disjoint folders (see reference.md "Bi-directional sync").
+SYNCED_FILES = glob(
+    ["**"],
+    exclude = [
+        "copy.bara.sky",
+        ".github/workflows/copybara*.yml",
+    ],
+)
+
+core.workflow(
+    name = "a_to_b",
+    origin = git.origin(url = REPO_A_URL, ref = BRANCH_A),
+    destination = git.destination(url = REPO_B_URL, push = BRANCH_B, fetch = BRANCH_B),
+    origin_files = SYNCED_FILES,
+    destination_files = SYNCED_FILES,
+    authoring = authoring.pass_thru(AUTHOR),
+    mode = "ITERATIVE",
+    transformations = [],
+)
+
+core.workflow(
+    name = "b_to_a",
+    origin = git.origin(url = REPO_B_URL, ref = BRANCH_B),
+    destination = git.destination(url = REPO_A_URL, push = BRANCH_A, fetch = BRANCH_A),
+    origin_files = SYNCED_FILES,
+    destination_files = SYNCED_FILES,
+    authoring = authoring.pass_thru(AUTHOR),
+    mode = "ITERATIVE",
+    transformations = [],
+)

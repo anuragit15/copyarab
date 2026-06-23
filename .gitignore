@@ -1,0 +1,4 @@
+# Never commit credentials or local copybara state
+.git-credentials
+*.token
+copybara.log

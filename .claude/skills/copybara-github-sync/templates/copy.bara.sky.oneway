@@ -1,0 +1,59 @@
+# copy.bara.sky — ONE-WAY sync: SOURCE repo -> DESTINATION repo.
+#
+# 1. Replace the ORG/REPO placeholders and branches below.
+# 2. Adjust the globs to choose which files/folders to sync.
+# 3. Run (first time against fresh/unrelated history needs --init-history):
+#      copybara migrate copy.bara.sky push_to_destination --init-history
+#    Then on every later run:
+#      copybara migrate copy.bara.sky push_to_destination
+
+SOURCE_URL = "https://github.com/ORG/SOURCE_REPO.git"
+DEST_URL   = "https://github.com/ORG/DEST_REPO.git"
+
+SOURCE_BRANCH = "main"
+DEST_BRANCH   = "main"
+
+# Identity used for the commits copybara creates at the destination.
+AUTHOR = "Copybara Bot <copybara-bot@users.noreply.github.com>"
+
+core.workflow(
+    name = "push_to_destination",
+
+    origin = git.origin(
+        url = SOURCE_URL,
+        ref = SOURCE_BRANCH,
+    ),
+    destination = git.destination(
+        url   = DEST_URL,
+        push  = DEST_BRANCH,   # branch copybara writes to
+        fetch = DEST_BRANCH,   # branch copybara reads prior state from
+    ),
+
+    # Which files copybara READS from the origin.
+    # To sync only a subfolder, use e.g. glob(["packages/shared/**"]).
+    origin_files = glob(
+        ["**"],
+        exclude = [
+            "copy.bara.sky",
+            ".github/workflows/copybara*.yml",
+        ],
+    ),
+
+    # Which files copybara is ALLOWED TO WRITE/DELETE at the destination.
+    # WARNING: anything matched here that the origin does NOT provide gets
+    # DELETED at the destination. Scope this to exactly what you sync.
+    destination_files = glob(["**"]),
+
+    authoring = authoring.pass_thru(AUTHOR),
+
+    # SQUASH = one combined commit per run (default).
+    # ITERATIVE = replay each origin commit, preserving history.
+    mode = "SQUASH",
+
+    transformations = [
+        # No-op by default (1:1 copy). Examples:
+        #   core.move("src", "vendor/src"),         # relocate a folder
+        #   core.replace("oldpkg", "newpkg"),       # rename inside files
+        #   core.remove(glob(["secrets/**"])),      # drop paths before pushing
+    ],
+)
