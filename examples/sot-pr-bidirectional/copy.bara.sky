@@ -1,0 +1,65 @@
+# Bi-directional sync — source-of-truth + PR reverse, PR-based delivery.
+#
+#   sot_to_mirror : SoT    -> opens/updates a PR on the MIRROR  (SQUASH: one combined commit)
+#   mirror_to_sot : MIRROR -> opens/updates a PR on the SoT     (ITERATIVE: preserves commits)
+#
+# Fill in the 4 placeholders marked "<-- fill in". Both directions land as PRs;
+# a human merges them. Runs once a day via the accompanying GitHub Actions file.
+#
+# First run of each workflow needs --init-history (no prior GitOrigin-RevId).
+# The workflow file exposes an "init_history" dispatch input for that one-time run.
+
+SOT_URL       = "https://github.com/ORG/SOT_REPO.git"     # <-- fill in (authoritative repo)
+MIRROR_URL    = "https://github.com/ORG/MIRROR_REPO.git"  # <-- fill in (mirror repo)
+SOT_BRANCH    = "main"                                     # <-- fill in
+MIRROR_BRANCH = "main"                                     # <-- fill in
+
+AUTHOR = "Copybara Bot <copybara-bot@users.noreply.github.com>"
+
+# Whole repo by default. To sync only specific folders, narrow these globs
+# (e.g. glob(["packages/shared/**"])) — but remember destination_files DELETES
+# anything it covers that the origin doesn't supply, so keep the two in sync.
+SYNCED_FILES = glob(
+    ["**"],
+    exclude = [
+        "copy.bara.sky",
+        ".github/workflows/copybara*.yml",
+    ],
+)
+
+# SoT -> Mirror: collapse pending SoT changes into ONE PR commit on the mirror.
+core.workflow(
+    name = "sot_to_mirror",
+    origin = git.github_origin(url = SOT_URL, ref = SOT_BRANCH),
+    destination = git.github_pr_destination(
+        url = MIRROR_URL,
+        destination_ref = MIRROR_BRANCH,
+        pr_branch = "copybara/from-sot",
+        title = "Copybara: sync from source-of-truth",
+        body = "Automated sync from the source-of-truth repo. Do not edit by hand.",
+    ),
+    origin_files = SYNCED_FILES,
+    destination_files = SYNCED_FILES,
+    authoring = authoring.pass_thru(AUTHOR),
+    mode = "SQUASH",
+    transformations = [],
+)
+
+# Mirror -> SoT: replay each mirror commit individually into a review PR on the
+# SoT, preserving per-commit messages and authors.
+core.workflow(
+    name = "mirror_to_sot",
+    origin = git.github_origin(url = MIRROR_URL, ref = MIRROR_BRANCH),
+    destination = git.github_pr_destination(
+        url = SOT_URL,
+        destination_ref = SOT_BRANCH,
+        pr_branch = "copybara/from-mirror",
+        title = "Copybara: changes from mirror for review",
+        body = "Automated PR with changes originating in the mirror repo. Review before merging.",
+    ),
+    origin_files = SYNCED_FILES,
+    destination_files = SYNCED_FILES,
+    authoring = authoring.pass_thru(AUTHOR),
+    mode = "ITERATIVE",
+    transformations = [],
+)
