@@ -1,0 +1,38 @@
+# copy.bara.sky — PR-BASED sync: open a Pull Request at the destination
+# instead of pushing directly. Good when destination changes need review.
+#
+# This uses git.github_destination with a separate pr_branch so each run
+# updates a sync branch; combined with CHANGE_REQUEST-style review you can
+# require approval before merging into the destination's main branch.
+#
+# Run:
+#   copybara migrate copy.bara.sky push_pr --init-history   # first time
+#   copybara migrate copy.bara.sky push_pr
+
+SOURCE_URL = "https://github.com/ORG/SOURCE_REPO.git"
+DEST_URL   = "https://github.com/ORG/DEST_REPO.git"
+SOURCE_BRANCH = "main"
+DEST_BRANCH   = "main"
+SYNC_BRANCH   = "copybara/sync"   # PR head branch on the destination
+AUTHOR = "Copybara Bot <copybara-bot@users.noreply.github.com>"
+
+core.workflow(
+    name = "push_pr",
+    origin = git.origin(url = SOURCE_URL, ref = SOURCE_BRANCH),
+
+    # Pushes to SYNC_BRANCH on the destination and opens/updates a PR
+    # targeting DEST_BRANCH. Requires the token to have Pull requests R/W.
+    destination = git.github_pr_destination(
+        url = DEST_URL,
+        destination_ref = DEST_BRANCH,
+        pr_branch = SYNC_BRANCH,
+        title = "Copybara sync from source repo",
+        body = "Automated sync via Copybara. Do not edit by hand.",
+    ),
+
+    origin_files = glob(["**"], exclude = ["copy.bara.sky", ".github/workflows/copybara*.yml"]),
+    destination_files = glob(["**"]),
+    authoring = authoring.pass_thru(AUTHOR),
+    mode = "SQUASH",
+    transformations = [],
+)
